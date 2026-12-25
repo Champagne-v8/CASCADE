@@ -11,7 +11,6 @@
 
 import json
 
-
 def param_groups_lrd(model, weight_decay=0.05, no_weight_decay_list=[], layer_decay=.75):
     """
     Parameter groups for layer-wise lr decay
@@ -59,7 +58,6 @@ def param_groups_lrd(model, weight_decay=0.05, no_weight_decay_list=[], layer_de
     # print("parameter groups: \n%s" % json.dumps(param_group_names, indent=2))
 
     return list(param_groups.values())
-
 
 def get_layer_id_for_vit(name, num_layers):
     """

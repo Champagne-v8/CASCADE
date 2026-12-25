@@ -1,23 +1,13 @@
 # Copyright (c)  Westone Information Industry Inc.
 # --------------------------------------------------------
 # CASCADE: Cross-modal Adaptive Semantic Context-Aware Dynamic Ensemble
-# 训练 / 测试入口
-#
-# 用法:
-#   # 训练 (单卡)
 #   python main_mvlt_cascade.py --model mvlt_vit_base_patch16_cascade \
 #       --resume models/MVLT_star_pretrained.pth --output_dir output/cascade
-#
-#   # 训练 (多卡)
 #   python -m torch.distributed.launch --nproc_per_node=4 main_mvlt_cascade.py \
 #       --model mvlt_vit_base_patch16_cascade \
 #       --resume models/MVLT_star_pretrained.pth --output_dir output/cascade
-#
-#   # 测试
 #   python main_mvlt_cascade.py --model mvlt_vit_base_patch16_cascade \
 #       --resume output/cascade/checkpoint-best.pth --test
-#
-#   # 消融: 关闭 Difficulty Estimator
 #   python main_mvlt_cascade.py --model mvlt_vit_base_patch16_cascade \
 #       --no_difficulty_estimator ...
 # --------------------------------------------------------
@@ -46,14 +36,10 @@ import models_mvlt_cascade
 from engine_mvlt_cascade import train, test_full
 from dataset import Batch_Balanced_Dataset, hierarchical_dataset, AlignCollate
 
-
 def get_args_parser():
     parser = argparse.ArgumentParser(
         'MVLT with CASCADE training/evaluation', add_help=False)
 
-    # ═══════════════════════════════════════════════════════════
-    # 模型参数
-    # ═══════════════════════════════════════════════════════════
     parser.add_argument('--model', default='mvlt_vit_base_patch16_cascade',
                         type=str, metavar='MODEL',
                         help='Name of model to train')
@@ -72,9 +58,6 @@ def get_args_parser():
     parser.add_argument('--iter_train', default=4, type=int,
                         help='number of correction iterations during training')
 
-    # ═══════════════════════════════════════════════════════════
-    # CASCADE 模块参数 (★ 核心创新)
-    # ═══════════════════════════════════════════════════════════
     parser.add_argument('--use_cascade', action='store_true', default=True,
                         help='Use CASCADE module (★ proposed method)')
     parser.add_argument('--no_cascade', action='store_false', dest='use_cascade',
@@ -86,7 +69,6 @@ def get_args_parser():
                         choices=['decoder', 'iterative', 'both', 'none'],
                         help='Where to apply CASCADE: decoder/iterative/both/none')
 
-    # P1: Cross-Attention (细粒度视觉↔语义对齐)
     parser.add_argument('--use_cross_attention', action='store_true', default=True,
                         help='Use Cross-Attention in CASCADE (P1)')
     parser.add_argument('--no_cross_attention', action='store_false',
@@ -97,7 +79,6 @@ def get_args_parser():
     parser.add_argument('--cascade_attn_dropout', default=0.1, type=float,
                         help='Dropout in Cross-Attention')
 
-    # P2: Difficulty Estimator (显式场景难度建模)
     parser.add_argument('--use_difficulty_estimator', action='store_true',
                         default=True,
                         help='Use Difficulty Estimator in CASCADE (P2)')
@@ -105,7 +86,6 @@ def get_args_parser():
                         dest='use_difficulty_estimator',
                         help='Disable Difficulty Estimator (ablation)')
 
-    # P3: δ-Refiner (非线性修正)
     parser.add_argument('--use_delta_refinement', action='store_true',
                         default=True,
                         help='Use delta refinement in CASCADE (P3)')
@@ -113,11 +93,9 @@ def get_args_parser():
                         dest='use_delta_refinement',
                         help='Disable delta refinement (ablation)')
 
-    # 返修消融: 显式让高难度压低视觉信赖 α_eff = α·(1-β)
     parser.add_argument('--beta_modulate_alpha', action='store_true',
                         default=False,
                         help='Modulate alpha by (1-beta). Off by default.')
-    # DE 关闭时 β 的来源。旧实验用 cls_norm；干净消融用 constant。
     parser.add_argument('--de_fallback', default='cls_norm',
                         choices=['cls_norm', 'constant'],
                         help='Beta source when Difficulty Estimator is disabled')
@@ -135,25 +113,19 @@ def get_args_parser():
         help='Renormalize M_{V→S}^T over visual tokens (Eq. 6): l1 (default) or softmax',
     )
 
-    # §4.1 / 消融脚本仍传 --no_cls_gate；当前 α/δ MLP 输入为 2D+1，不含 CLS 维（见 checkpoint_gate_compat）。
     parser.add_argument('--use_cls_gate', action='store_true', default=False,
                         help='Legacy flag (unused in current CASCADE build)')
     parser.add_argument('--no_cls_gate', action='store_false', dest='use_cls_gate',
                         help='Default; script compatibility only')
 
-    # 辅助损失 (可选)
     parser.add_argument('--cascade_align_loss_weight', type=float, default=0.0,
                         help='Weight for contrastive alignment loss '
                              '(0.0=off, 0.01~0.1 recommended if enabled)')
 
-    # CASCADE 学习率放大
     parser.add_argument('--cascade_lr_mult', type=float, default=10.0,
                         help='LR multiplier for CASCADE parameters '
                              '(default 10x, set 1.0 to disable)')
 
-    # ═══════════════════════════════════════════════════════════
-    # 训练参数
-    # ═══════════════════════════════════════════════════════════
     parser.add_argument('--batch_size', default=32, type=int,
                         help='Batch size per GPU')
     parser.add_argument('--num_iter', default=20000, type=int,
@@ -164,7 +136,6 @@ def get_args_parser():
                         default=False,
                         help='Use gradient checkpointing to save GPU memory')
 
-    # 优化器
     parser.add_argument('--clip_grad', type=float, default=2.0,
                         help='Clip gradient norm')
     parser.add_argument('--layer_decay', type=float, default=0.75,
@@ -182,9 +153,6 @@ def get_args_parser():
     parser.add_argument('--val_interval', default=1000, type=int,
                         help='validation interval (in iterations)')
 
-    # ═══════════════════════════════════════════════════════════
-    # 数据集参数
-    # ═══════════════════════════════════════════════════════════
     parser.add_argument('--data_path', default='./data/training', type=str,
                         help='dataset path')
     parser.add_argument('--data_path_val', default='./data/evaluation', type=str,
@@ -207,9 +175,6 @@ def get_args_parser():
     parser.add_argument('--abinet_augment', action='store_true',
                         help='Use ABINet data augmentation')
 
-    # ═══════════════════════════════════════════════════════════
-    # 分布式 / 环境参数
-    # ═══════════════════════════════════════════════════════════
     parser.add_argument('--world_size', default=1, type=int,
                         help='number of distributed processes')
     parser.add_argument('--local_rank', default=-1, type=int)
@@ -217,9 +182,6 @@ def get_args_parser():
     parser.add_argument('--dist_url', default='env://',
                         help='url used to set up distributed training')
 
-    # ═══════════════════════════════════════════════════════════
-    # 日志 / 保存 / 测试
-    # ═══════════════════════════════════════════════════════════
     parser.add_argument('--output_dir', default='./output/cascade',
                         help='path where to save, empty for no saving')
     parser.add_argument('--log_dir', default='./output/cascade/logs',
@@ -247,7 +209,6 @@ def get_args_parser():
 
     return parser
 
-
 def _infer_global_scalar_gates_from_ckpt(path: str) -> bool:
     if not path or not os.path.isfile(path):
         return False
@@ -259,7 +220,6 @@ def _infer_global_scalar_gates_from_ckpt(path: str) -> bool:
         return any('g_raw_alpha' in k for k in state)
     except Exception:
         return False
-
 
 def main(args):
     import string
@@ -276,22 +236,17 @@ def main(args):
 
     device = torch.device(args.device)
 
-    # 随机种子
     seed = args.seed + misc.get_rank()
     torch.manual_seed(seed)
     np.random.seed(seed)
     cudnn.benchmark = True
 
-    # 敏感字符处理
     if args.sensitive:
         args.character = string.printable[:-38]
 
     num_tasks = misc.get_world_size()
     global_rank = misc.get_rank()
 
-    # ═══════════════════════════════════════════════════════════
-    # 数据集构建
-    # ═══════════════════════════════════════════════════════════
     args.eval = False
     args.pretrain = False
     data_loader_train = Batch_Balanced_Dataset(args, num_tasks, global_rank)
@@ -314,7 +269,6 @@ def main(args):
     else:
         sampler_val = torch.utils.data.SequentialSampler(dataset_val)
 
-    # TensorBoard + 日志
     if global_rank == 0 and args.log_dir is not None and not args.test:
         os.makedirs(args.log_dir, exist_ok=True)
         log_writer = SummaryWriter(log_dir=args.log_dir)
@@ -326,7 +280,6 @@ def main(args):
     else:
         log_writer = None
 
-    # 验证集 DataLoader
     collate_val = AlignCollate(
         imgH=args.imgH, imgW=args.imgW, opt=args, is_eval=True)
 
@@ -339,10 +292,6 @@ def main(args):
         drop_last=False
     )
 
-    # ═══════════════════════════════════════════════════════════
-    # 模型构建
-    # ═══════════════════════════════════════════════════════════
-    # 动态计算字符类数: 原始字符集 + [GO] + [s] (对齐 TokenLabelConverter)
     num_char_class = len(args.character) + 2
     txt_max_len = args.label_max_length + 2  # +2 for [GO] and [s]
     print(f"Character set size: {len(args.character)}, num_class: {num_char_class}")
@@ -371,7 +320,6 @@ def main(args):
 
     print(model)
 
-    # 权重只加载一次。--init_from 只加载参数；--resume 另外恢复优化器和迭代。
     loaded_ckpt = None
     weight_path = args.resume or args.init_from
     if weight_path:
@@ -400,7 +348,6 @@ def main(args):
         ratio = 100.0 * n_cascade / max(n_parameters, 1)
         print('CASCADE params (M): %.3f (%.2f%% of trainable)' % (n_cascade / 1.e6, ratio))
 
-    # 有效 batch size
     eff_batch_size = args.batch_size * args.accum_iter * misc.get_world_size()
 
     if args.lr is None:
@@ -411,13 +358,11 @@ def main(args):
     print("accumulate grad iterations: %d" % args.accum_iter)
     print("effective batch size: %d" % eff_batch_size)
 
-    # 分布式包装
     if args.distributed:
         model = torch.nn.parallel.DistributedDataParallel(
             model, device_ids=[args.gpu], find_unused_parameters=True)
         model_without_ddp = model.module
 
-    # 优化器 (分层学习率衰减)
     param_groups = lrd.param_groups_lrd(
         model_without_ddp, args.weight_decay,
         no_weight_decay_list=model_without_ddp.no_weight_decay(),
@@ -425,10 +370,8 @@ def main(args):
     optimizer = torch.optim.AdamW(param_groups, lr=args.lr)
     loss_scaler = NativeScaler()
 
-    # ★ CASCADE LR 放大: 门控网络随机初始化, 需要比预训练 backbone 更高的 LR
     cascade_lr_mult = getattr(args, 'cascade_lr_mult', 10.0)
 
-    # 收集所有 CASCADE 参数的 id
     cascade_param_ids = set()
     for n, p in model_without_ddp.named_parameters():
         if 'cascade' in n and p.requires_grad:
@@ -451,7 +394,6 @@ def main(args):
 
     print("optimizer = %s" % str(optimizer))
 
-    # 断点续训: 仅 --resume 且 checkpoint 含 iteration 时恢复优化器
     if args.resume and isinstance(loaded_ckpt, dict) and not args.test:
         if 'optimizer' in loaded_ckpt and 'iteration' in loaded_ckpt:
             optimizer.load_state_dict(loaded_ckpt['optimizer'])
@@ -462,16 +404,10 @@ def main(args):
         else:
             print("[resume] checkpoint has no iteration; training starts at iter 0")
 
-    # ═══════════════════════════════════════════════════════════
-    # 测试模式: 在全部 6 个基准数据集上评估
-    # ═══════════════════════════════════════════════════════════
     if args.test:
         test_full(data_loader_val, model, device, args, global_rank=global_rank)
         return
 
-    # ═══════════════════════════════════════════════════════════
-    # 训练模式
-    # ═══════════════════════════════════════════════════════════
     print(f"Start training for {args.num_iter} iterations")
     start_time = time.time()
 
@@ -496,7 +432,6 @@ def main(args):
     total_time = time.time() - start_time
     total_time_str = str(datetime.timedelta(seconds=int(total_time)))
     print('Training time {}'.format(total_time_str))
-
 
 if __name__ == '__main__':
     args = get_args_parser()

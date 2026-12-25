@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# CASCADE Full 多种子 — §4.1（20K, bs 32/GPU, seed 可变），默认 2 GPU。
-#
 #   bash scripts/run_cascade_multiseed.sh models/MVLT_star_pretrained.pth
 #   SEEDS="0 1 2" bash scripts/run_cascade_multiseed.sh models/MVLT_star_pretrained.pth
-#
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib_gpu.sh

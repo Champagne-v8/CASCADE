@@ -40,10 +40,8 @@ COUNTS = np.array([3000, 647, 857, 1811, 645, 288], dtype=np.float64)
 MVLT_REP = np.array([95.40, 96.75, 96.50, 88.85, 91.78, 90.28])
 CASCADE_REP = np.array([96.20, 97.06, 98.25, 88.68, 92.09, 93.40])
 
-
 def weighted(values):
     return float(np.sum(values * COUNTS) / np.sum(COUNTS))
-
 
 def draw_paper_bars(out_dirs):
     """Grouped bars in the same layout as Fig. 2(c)."""
@@ -94,7 +92,6 @@ def draw_paper_bars(out_dirs):
             fig.savefig(path, bbox_inches='tight', facecolor='white')
             print(f'wrote {path}')
     plt.close(fig)
-
 
 def draw(out_dirs):
     fig, ax = plt.subplots(figsize=(8.6, 5.15))
@@ -175,7 +172,6 @@ def draw(out_dirs):
             fig.savefig(path, bbox_inches='tight', facecolor='white', pad_inches=0.18)
             print(f'wrote {path}')
     plt.close(fig)
-
 
 if __name__ == '__main__':
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))

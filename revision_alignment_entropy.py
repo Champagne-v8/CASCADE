@@ -28,7 +28,6 @@ from checkpoint_gate_compat import extract_model_state
 from dataset import AlignCollate, hierarchical_dataset
 from revision_forward import EXPECTED, build_cascade, load_state
 
-
 def entropy_kl(p: torch.Tensor, eps: float = 1e-12):
     """p: [..., N] probability vector along last dim."""
     n = p.shape[-1]
@@ -39,14 +38,12 @@ def entropy_kl(p: torch.Tensor, eps: float = 1e-12):
     kl = log_n - h
     return h, h_norm, kl
 
-
 def weights_from_attn(attn_v2t: torch.Tensor, mode: str) -> torch.Tensor:
     """attn_v2t [B, L_v, L_t] -> p [B, L_t, L_v]."""
     rows = attn_v2t.transpose(1, 2).float()
     if mode == 'softmax':
         return F.softmax(rows, dim=-1)
     return rows / (rows.sum(dim=-1, keepdim=True) + 1e-8)
-
 
 def summarize_block(name: str, h: np.ndarray, hn: np.ndarray, kl: np.ndarray) -> str:
     def pct(x, q):
@@ -61,13 +58,11 @@ def summarize_block(name: str, h: np.ndarray, hn: np.ndarray, kl: np.ndarray) ->
         '',
     ])
 
-
 _CASCADE_SEARCH_DIRS = (
     'output/step1_full',
     'output/multiseed/seed_0',
     'output/cascade',
 )
-
 
 def resolve_cascade_checkpoint(cascade_arg: str) -> str:
     """``cascade_arg`` may be a .pth file or a training output directory."""
@@ -110,7 +105,6 @@ def resolve_cascade_checkpoint(cascade_arg: str) -> str:
     )
     raise FileNotFoundError(msg)
 
-
 def get_args():
     p = argparse.ArgumentParser()
     p.add_argument('--cascade', default='',
@@ -128,7 +122,6 @@ def get_args():
     p.add_argument('--align_renorm', default='l1', choices=['l1', 'softmax'],
                    help='Checkpoint training setting (default l1 = shipped).')
     return p.parse_args()
-
 
 def main():
     args = get_args()
@@ -216,7 +209,6 @@ def main():
             f'% Counterfactual softmax: H_norm={hn_soft.mean():.3f} D_KL={kl_soft.mean():.3f}\n')
     print(text)
     print(f'Wrote {out_txt}')
-
 
 if __name__ == '__main__':
     main()

@@ -20,7 +20,6 @@ WEIGHTS = {
     'CUTE80': 288,
 }
 
-
 def weighted_acc(correct_flags: list[int], dataset_names: list[str] | None = None) -> float:
     """Sample-weighted (micro-averaged) accuracy over the 7,248 evaluation images.
 
@@ -30,7 +29,6 @@ def weighted_acc(correct_flags: list[int], dataset_names: list[str] | None = Non
     """
     n = len(correct_flags)
     return sum(correct_flags) / n if n else 0.0
-
 
 def main():
     p = argparse.ArgumentParser()
@@ -73,7 +71,6 @@ def main():
     out = Path(args.out) if args.out else Path(args.npz).with_name('bootstrap_ci.txt')
     out.write_text(text, encoding='utf-8')
     print(f'wrote {out}')
-
 
 if __name__ == '__main__':
     main()

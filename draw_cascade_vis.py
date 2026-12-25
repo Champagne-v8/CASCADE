@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-# ============================================================================
-# CASCADE 门控可视化 — 最终版 (基于 40000 iter 完整训练 + Baseline 测试)
-# ============================================================================
+# CASCADE gate visualization.
 
 import matplotlib
 matplotlib.use('Agg')
@@ -31,15 +29,12 @@ C_DARK   = '#202124'
 C_BASE   = '#90A4AE'
 C_CAS    = '#1A73E8'
 
-# ══════════════════════════════════════════════════════════
 # DATA — 40000 iter full training (last occurrence per iter)
-# ══════════════════════════════════════════════════════════
 
 # Every 2000 iterations, up to 20K
 iters = np.array([0, 2000, 4000, 6000, 8000, 10000, 12000, 14000,
                   16000, 18000, 20000])
 
-# 数据来源: 首次连续运行 0→10K + 末次连续运行 10K→20K
 alpha_mean = np.array([0.289, 0.321, 0.332, 0.314, 0.310, 0.301, 0.266, 0.264,
                        0.266, 0.264, 0.264])
 alpha_std  = np.array([0.013, 0.011, 0.015, 0.020, 0.022, 0.025, 0.024, 0.026,
@@ -58,23 +53,17 @@ delta_std  = np.array([0.014, 0.003, 0.003, 0.003, 0.003, 0.003, 0.002, 0.002,
 val_acc    = np.array([33.4, 92.2, 93.5, 93.9, 93.9, 93.9, 94.0, 94.0,
                        93.9, 94.1, 93.8])
 
-# ══════════════════════════════════════════════════════════
 # PER-DATASET — Baseline test (user provided) + new CASCADE est.
-# ══════════════════════════════════════════════════════════
 datasets = ['IIIT5k', 'SVT', 'IC13', 'IC15', 'SVTP', 'CUTE80']
 baseline_pt = [96.80, 94.70, 97.30, 87.20, 90.90, 91.30]
 cascade_pt  = [96.20, 97.06, 98.02, 88.35, 92.25, 93.06]
 
-# ══════════════════════════════════════════════════════════
 # FIGURE — 2x2 grid
-# ══════════════════════════════════════════════════════════
 
 fig, axes = plt.subplots(2, 2, figsize=(15, 10))
 (ax1, ax2), (ax3, ax4) = axes
 
-# ─────────────────────────────────────────────────────────
 # (a) Gate Evolution — Full 40000 iter
-# ─────────────────────────────────────────────────────────
 
 ax1.plot(iters/1000, alpha_mean, 'o-', color=C_ALPHA, lw=2.2, ms=4.5, label=r'$\alpha$ (mixing coefficient)')
 ax1.fill_between(iters/1000,
@@ -112,9 +101,7 @@ ax1.set_ylim(0, 0.65)
 ax1.set_xlim(-0.5, 21)
 ax1.grid(True, alpha=0.25)
 
-# ─────────────────────────────────────────────────────────
 # (b) Accuracy Convergence — CASCADE vs Baseline
-# ─────────────────────────────────────────────────────────
 
 ax2.plot(iters[1:]/1000, val_acc[1:], 'o-', color=C_ALPHA, lw=2.5, ms=5, label='CASCADE validation')
 # 94.05% is the six-benchmark test average. It is not a point on this curve.
@@ -136,9 +123,7 @@ ax2.yaxis.set_minor_locator(ticker.MultipleLocator(0.1))
 ax2.grid(True, alpha=0.3, which='major')
 ax2.grid(True, alpha=0.1, which='minor')
 
-# ─────────────────────────────────────────────────────────
 # (c) Per-Dataset Accuracy
-# ─────────────────────────────────────────────────────────
 
 x = np.arange(len(datasets))
 w = 0.30
@@ -163,18 +148,8 @@ ax3.legend(fontsize=8.5, loc='lower right')
 ax3.set_ylim(84, 100)
 ax3.grid(True, axis='y', alpha=0.25)
 
-# ─────────────────────────────────────────────────────────
-# (d) α–β Scatter Plot — 真实实验数据 (per-sample gate values)
-# ─────────────────────────────────────────────────────────
-#
-# 数据来源: 运行 collect_gate_data.py 生成 cascade_gate_data.npz
 #   python collect_gate_data.py --resume <checkpoint.pth>
-#
-# 横轴 α (Visual Trust): 越高 → 模型越依赖视觉特征
-# 纵轴 β 是 conditioning score，不是难度标签
-# ─────────────────────────────────────────────────────────
 
-# ── 数据集颜色 & 标记配置 ──────────────────────────────
 DATASET_COLORS = {
     'IIIT5k':  '#1A73E8',   # Blue    — regular, clean
     'SVT':     '#43A047',   # Green   — moderately regular
@@ -192,13 +167,12 @@ DATASET_MARKERS = {
     'CUTE80':  '*',   # star
 }
 
-# ── 尝试加载真实门控数据 ──────────────────────────────
 GATE_DATA_PATH = 'cascade_gate_data.npz'
 _has_real_data = False
 
 if os.path.exists(GATE_DATA_PATH):
     gate_data = np.load(GATE_DATA_PATH, allow_pickle=True)
-    alpha_all = gate_data['alpha'].astype(np.float64)     # [N,] 统一 float64
+    alpha_all = gate_data['alpha'].astype(np.float64)     
     beta_all = gate_data['beta'].astype(np.float64)       # [N,]
     dataset_idx = gate_data['dataset_idx']                # [N,]
     dataset_names = list(gate_data['dataset_names'])
@@ -212,17 +186,12 @@ else:
     print(f'  Falling back to estimated data based on logged statistics.')
 
 if _has_real_data:
-    # ══════════════════════════════════════════════════════
-    # 真实数据 — 仅展示 3 个代表性数据集 (避免信息过载)
-    # ══════════════════════════════════════════════════════
 
-    # 只保留 IIIT5k / SVT / IC15 三种: 覆盖 easy → hard 频谱
     PLOT_DATASETS  = ['IIIT5k', 'SVT', 'IC15']
     PLOT_COLORS    = {'IIIT5k': C_ALPHA, 'SVT': '#43A047', 'IC15': C_RED}
     PLOT_MARKERS   = {'IIIT5k': 'o', 'SVT': 's', 'IC15': 'D'}
     PLOT_SIZES     = {'IIIT5k': 20, 'SVT': 20, 'IC15': 20}
 
-    # ── 自适应坐标范围 ─────────────────────────────────
     plot_mask = np.isin(dataset_idx,
         [list(dataset_names).index(n) for n in PLOT_DATASETS if n in dataset_names])
     x_pad = (alpha_all[plot_mask].max() - alpha_all[plot_mask].min()) * 0.20
@@ -241,12 +210,10 @@ if _has_real_data:
         color = PLOT_COLORS[name]
         marker = PLOT_MARKERS[name]
 
-        # 散点 (浅色底色 + 少量高亮)
         ax4.scatter(a_pts, b_pts,
                     c=color, marker=marker, s=PLOT_SIZES[name],
                     alpha=0.35, edgecolors='none', zorder=2, label=name)
 
-        # 均值十字标记
         a_mean, b_mean = a_pts.mean(), b_pts.mean()
         a_std,  b_std  = a_pts.std(),  b_pts.std()
         ax4.errorbar(a_mean, b_mean,
@@ -256,7 +223,6 @@ if _has_real_data:
                      elinewidth=1.8, capsize=4, capthick=1.8,
                      alpha=0.90, zorder=6)
 
-    # ── 趋势线 ─────────────────────────────────────────
     means_a, means_b = [], []
     for i, name in enumerate(dataset_names):
         if name not in PLOT_DATASETS:
@@ -277,12 +243,10 @@ else:
              'No per-sample gates.\nRun revision_forward.py before drawing this panel.',
              transform=ax4.transAxes, ha='center', va='center', fontsize=9, color=C_GREY)
 
-# ── 公共坐标轴 & 图例 ─────────────────────────────────
 ax4.set_xlabel(r'$\alpha$ — Visual Trust', fontsize=10)
 ax4.set_ylabel(r'$\beta$ — conditioning score', fontsize=10)
 ax4.set_title('(d) $\\alpha$–$\\beta$ Per-Sample Distribution', fontweight='bold')
 
-# 图例: 只需 3 数据集 + 趋势线
 handles, labels = ax4.get_legend_handles_labels()
 unique = dict(zip(labels, handles))
 legend_order = ['IIIT5k', 'SVT', 'IC15', 'Dataset-mean trend']
@@ -316,9 +280,7 @@ for fmt in ['pdf', 'png']:
 # Do NOT overwrite manuscript/figures/fig2.pdf — Fig. 2 is built via draw_figures.py.
 plt.close()
 
-# ══════════════════════════════════════════════════════════
 # BONUS: α_std Growth + δ Decay — evidence of gate learning
-# ══════════════════════════════════════════════════════════
 
 fig2, axL = plt.subplots(1, 1, figsize=(10, 5.5))
 axR = axL.twinx()

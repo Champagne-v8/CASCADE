@@ -1,24 +1,9 @@
 #!/usr/bin/env python3
-# ============================================================================
-# CASCADE 门控数据采集脚本
-#
-# 用途: 在 6 个基准数据集上运行推理，收集每个样本的 α (视觉信赖度)
-#       和 β (场景难度) 值，保存为 NPZ 文件供可视化使用。
-#
-# 用法:
+# Collect per-image CASCADE gates.
 #   python collect_gate_data.py \
 #       --model mvlt_vit_base_patch16_cascade \
 #       --resume output/cascade/checkpoint-best.pth \
 #       --output cascade_gate_data.npz
-#
-# 输出文件结构:
-#   cascade_gate_data.npz:
-#     - alpha:          [N,]  所有样本的 α 值
-#     - beta:           [N,]  所有样本的 β 值
-#     - dataset_idx:    [N,]  数据集索引 (0=IIIT5k, 1=SVT, ...)
-#     - dataset_names:  [6]   数据集名称列表
-#     - correct:        [N,]  预测是否正确 (0/1)
-# ============================================================================
 
 import argparse
 import re
@@ -35,10 +20,7 @@ import util.token_converter as token_converter
 from dataset import hierarchical_dataset, AlignCollate
 import models_mvlt_cascade
 
-
-# ── 数据集配置 ─────────────────────────────────────────────
 DATASET_CONFIGS = [
-    # (folder_name, display_name, 子文件夹)
     ('IIIT5k_3000', 'IIIT5k',  'IIIT5k_3000'),
     ('SVT',         'SVT',     'SVT'),
     ('IC13_857',    'IC13',    'IC13_857'),
@@ -47,12 +29,10 @@ DATASET_CONFIGS = [
     ('CUTE80',      'CUTE80',  'CUTE80'),
 ]
 
-
 def get_args_parser():
     parser = argparse.ArgumentParser(
         'CASCADE Gate Data Collection', add_help=False)
 
-    # 模型
     parser.add_argument('--model', default='mvlt_vit_base_patch16_cascade',
                         type=str, help='Model name')
     parser.add_argument('--imgH', default=112, type=int)
@@ -73,7 +53,6 @@ def get_args_parser():
     parser.add_argument('--use_difficulty_estimator', action='store_true', default=True)
     parser.add_argument('--use_delta_refinement', action='store_true', default=True)
 
-    # 数据
     parser.add_argument('--data_path', default='./data/training', type=str)
     parser.add_argument('--data_path_val', default='./data/evaluation', type=str)
     parser.add_argument('--label_max_length', default=25, type=int)
@@ -83,7 +62,6 @@ def get_args_parser():
     parser.add_argument('--data_filtering_off', action='store_true')
     parser.add_argument('--abinet_augment', action='store_true')
 
-    # 其他
     parser.add_argument('--batch_size', default=32, type=int)
     parser.add_argument('--num_workers', default=0, type=int)
     parser.add_argument('--device', default='cuda', type=str)
@@ -93,7 +71,6 @@ def get_args_parser():
     parser.add_argument('--pin_mem', action='store_true')
     parser.set_defaults(pin_mem=True)
 
-    # ★ Gate Temperature Override (不重训即可扩展动态范围)
     parser.add_argument('--alpha_temp', type=float, default=1.0,
                         help='Temperature for alpha sigmoid. >1.0 stretches α range')
     parser.add_argument('--alpha_bias', type=float, default=0.0,
@@ -109,7 +86,6 @@ def get_args_parser():
 
     return parser
 
-
 def _pearson(x, y):
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
@@ -124,7 +100,6 @@ def _pearson(x, y):
         return float('nan')
     return float((x * y).sum() / den)
 
-
 def _spearman(x, y):
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
@@ -136,25 +111,20 @@ def _spearman(x, y):
     ry = np.argsort(np.argsort(y)).astype(np.float64)
     return _pearson(rx, ry)
 
-
 def _mean(x, mask):
     if mask.sum() == 0:
         return float('nan')
     return float(np.asarray(x)[mask].mean())
 
-
 @torch.no_grad()
 def collect_gate_data(args):
-    """在全部测试数据集上收集 per-sample α, β 值"""
     device = torch.device(args.device if torch.cuda.is_available() else 'cpu')
     print(f"[Device] {device}")
 
-    # 随机种子
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     cudnn.benchmark = True
 
-    # ── 构建模型 ──────────────────────────────────────────
     import string
     if args.sensitive:
         args.character = string.printable[:-38]
@@ -178,7 +148,6 @@ def collect_gate_data(args):
         cascade_attn_dropout=args.cascade_attn_dropout,
     )
 
-    # 加载权重
     if args.resume:
         checkpoint = torch.load(args.resume, map_location='cpu')
         print(f"[Checkpoint] {args.resume}")
@@ -189,7 +158,6 @@ def collect_gate_data(args):
     else:
         print("[WARNING] No checkpoint provided, using random weights!")
 
-    # ★ Override gate temperature/bias — α/β/δ 独立控制
     gate_overrides = {
         'alpha_temp': args.alpha_temp, 'alpha_bias': args.alpha_bias,
         'beta_temp':  args.beta_temp,  'beta_bias':  args.beta_bias,
@@ -212,8 +180,7 @@ def collect_gate_data(args):
                     param.data.fill_(value)
             print(f"  [{c_name}] override applied")
 
-    # ★ 诊断模式: 显示 pre-sigmoid 统计 (帮助校准 temp/bias)
-    print(f"\n[Gate Diag] 当前门控参数 (sigmoid(temp * raw + bias)):")
+    print(f"\n[Gate Diag] current gate parameters (sigmoid(temp * raw + bias)):")
     for cascade_name in ['cascade_decoder', 'cascade_iterative']:
         cascade = getattr(model, cascade_name, None)
         if cascade is None:
@@ -229,7 +196,6 @@ def collect_gate_data(args):
 
     converter = token_converter.TokenLabelConverter(args)
 
-    # ── 收集数据 ──────────────────────────────────────────
     all_alpha = []
     all_beta = []
     all_delta = []
@@ -246,7 +212,6 @@ def collect_gate_data(args):
         print(f"\n{'='*60}")
         print(f"[{display_name}] Loading from {args.data_path_val}/{subfolder} ...")
 
-        # 检查路径是否存在
         eval_path = os.path.join(args.data_path_val, subfolder)
         if not os.path.exists(eval_path):
             print(f"  [SKIP] Path not found: {eval_path}")
@@ -254,14 +219,12 @@ def collect_gate_data(args):
 
         dataset_names.append(display_name)
 
-        # 构建单数据集 DataLoader
         try:
             ds, _ = hierarchical_dataset(
                 root=args.data_path_val, opt=args,
                 data_filtering_off=True, global_rank=0,
                 select_data=subfolder.replace('_', '-'))
         except Exception:
-            # 备选: 直接以文件夹名加载
             try:
                 ds, _ = hierarchical_dataset(
                     root=eval_path, opt=args,
@@ -294,7 +257,6 @@ def collect_gate_data(args):
             with torch.cuda.amp.autocast():
                 preds, preds_iter_list = model(images, target)
 
-            # 与词准确率一致: 有迭代修正时用最后一轮预测
             if args.iter_correct > 0 and len(preds_iter_list) > 0:
                 pred_logits = preds_iter_list[-1]
             else:
@@ -302,7 +264,6 @@ def collect_gate_data(args):
             conf_batch = torch.softmax(pred_logits, dim=-1).max(dim=-1).values.mean(dim=-1)
             conf_batch = conf_batch.detach().float().cpu().numpy()
 
-            # 提取门控值 (含 pre-sigmoid raw 值用于诊断)
             gate_info = model.get_last_gate_info()
             if 'decoder' in gate_info:
                 info = gate_info['decoder']
@@ -331,7 +292,6 @@ def collect_gate_data(args):
                 raw_alpha_batch = np.full(batch_size, np.nan)
                 raw_beta_batch = np.full(batch_size, np.nan)
 
-            # 计算正确性
             _, preds_index = pred_logits.topk(1, dim=-1, largest=True, sorted=True)
             preds_index = preds_index.view(-1, converter.batch_max_length)
             length_for_pred = torch.IntTensor(
@@ -364,7 +324,6 @@ def collect_gate_data(args):
         acc = n_correct / n_samples * 100 if n_samples > 0 else 0.0
         print(f"  Samples: {n_samples}, Acc: {acc:.2f}%")
 
-    # ── 合并并保存 ────────────────────────────────────────
     alpha_all = np.concatenate(all_alpha) if all_alpha else np.array([])
     beta_all = np.concatenate(all_beta) if all_beta else np.array([])
     delta_all = np.concatenate(all_delta) if all_delta else np.array([])
@@ -410,7 +369,6 @@ def collect_gate_data(args):
         f"incorrect  alpha={_mean(alpha_all, bad):.4f}  beta={_mean(beta_all, bad):.4f}  "
         f"delta={_mean(delta_all, bad):.4f}  conf={_mean(conf_all, bad):.4f}",
     ]
-    # 数据集难度代理: 用该数据集词错误率，看 β 是否随错误率上升
     if len(dataset_names) >= 3:
         err_rates, beta_means = [], []
         for i in range(len(dataset_names)):
@@ -445,21 +403,19 @@ def collect_gate_data(args):
     print(f"  Keys: alpha, beta, delta, confidence, raw_alpha, raw_beta, "
           f"dataset_idx, correct")
 
-    # ── 校准诊断: 帮助选择合适的 temp/bias ──────────────
     print(f"\n{'='*60}")
-    print(f"[Calibration Guide] 基于 pre-sigmoid raw 值选择 temp/bias:")
+    print(f"[Calibration Guide] choose temp/bias from pre-sigmoid raw values:")
     print(f"  sigmoid(temp * raw + bias) = gate output")
     print(f"  raw_alpha  range: [{raw_alpha_all.min():.3f}, {raw_alpha_all.max():.3f}]")
     print(f"                         mean={raw_alpha_all.mean():.3f} std={raw_alpha_all.std():.3f}")
     print(f"  raw_beta   range: [{raw_beta_all.min():.3f}, {raw_beta_all.max():.3f}]")
     print(f"                         mean={raw_beta_all.mean():.3f} std={raw_beta_all.std():.3f}")
     print()
-    print(f"  建议: 设 bias = -mean(temp≈1时), 使得操作点移到 sigmoid 线性区(≈0)")
-    print(f"        raw_alpha 建议: --alpha_bias {raw_alpha_all.mean():.1f}  --alpha_temp 3.0")
-    print(f"        raw_beta  建议: --beta_bias  {raw_beta_all.mean():.1f}  --beta_temp  0.5")
-    print(f"        (beta 的均值偏大, 需要负 bias 往回拉; 或减小 temp)")
+    print(f"  Suggestion: set bias = -mean when temp is about 1, so the operating point moves toward the sigmoid linear region near 0.")
+    print(f"        raw_alpha suggestion: --alpha_bias {raw_alpha_all.mean():.1f}  --alpha_temp 3.0")
+    print(f"        raw_beta  suggestion: --beta_bias  {raw_beta_all.mean():.1f}  --beta_temp  0.5")
+    print(f"        beta mean is often large, so a negative bias pulls it back; reducing temp also works.")
     print("Done.")
-
 
 if __name__ == '__main__':
     parser = get_args_parser()

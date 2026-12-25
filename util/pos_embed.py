@@ -38,7 +38,6 @@ def get_2d_sincos_pos_embed(embed_dim, grid_size, cls_token=False, append_len=0)
         pos_embed = np.concatenate([pos_embed, emb_append], axis=0)
     return pos_embed
 
-
 def get_2d_sincos_pos_embed_from_grid(embed_dim, grid):
     assert embed_dim % 2 == 0
 
@@ -48,7 +47,6 @@ def get_2d_sincos_pos_embed_from_grid(embed_dim, grid):
 
     emb = np.concatenate([emb_h, emb_w], axis=1) # (H*W, D)
     return emb
-
 
 def get_1d_sincos_pos_embed_from_grid(embed_dim, pos):
     """
@@ -69,7 +67,6 @@ def get_1d_sincos_pos_embed_from_grid(embed_dim, pos):
 
     emb = np.concatenate([emb_sin, emb_cos], axis=1)  # (M, D)
     return emb
-
 
 # --------------------------------------------------------
 # Interpolate position embeddings for high-resolution

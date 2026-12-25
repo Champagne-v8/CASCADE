@@ -14,7 +14,6 @@ from pathlib import Path
 
 FOLDERS = ('IIIT5k_3000', 'SVT', 'IC13_857', 'IC15_1811', 'SVTP', 'CUTE80')
 
-
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--log', required=True, help='training log.txt from the Table 1 run')
@@ -56,13 +55,11 @@ def main():
     print('  extra tokens: [GO] and [s]. There is no separate PAD id.')
     print(f'  num_char_class: {len(chars) + 2}')
     print('')
-    print('Paper §4.1 Full (step1): scripts/run_step1_cascade_train.sh —')
+    print('Paper schedule: scripts/run_mvlt_cascade_train.sh')
     print('  20K iter, batch 32/GPU, warmup 2000, blr 2.5e-6, val=data/evaluation,')
     print('  Full CA+DE+DR, --no_cls_gate, cascade_lr_mult 10, seed 0.')
-    print('Legacy ablation: run_cascade_ablation.sh (now also bs=32/GPU if using lib_gpu.sh).')
-    print('Other: run_mvlt_cascade_train.sh 40K iter — do not mix with §4.1 in the manuscript.')
+    print('Ablation: scripts/run_cascade_ablation.sh')
     print('Match the protocol block to this log; do not mix batch sizes or iteration counts.')
-
 
 if __name__ == '__main__':
     main()

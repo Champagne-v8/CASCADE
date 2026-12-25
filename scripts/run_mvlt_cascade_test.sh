@@ -1,16 +1,8 @@
 #!/usr/bin/env bash
-# ============================================================================
-# CASCADE 测试脚本
-#
-# 在全部 6 个基准数据集上评估:
-#   IIIT5k_3000, SVT, IC13_857, IC15_1811, SVTP, CUTE80
-#
-# 用法:
+# CASCADE test script for IIIT5k_3000, SVT, IC13_857, IC15_1811, SVTP, CUTE80.
+# Usage:
 #   bash scripts/run_mvlt_cascade_test.sh output/cascade_full/checkpoint-best.pth
-#
-#   # 自定义 GPU 数量
 #   NPROC=4 bash scripts/run_mvlt_cascade_test.sh output/cascade_full/checkpoint-best.pth
-# ============================================================================
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,9 +18,6 @@ DATA_PATH_VAL="./data/evaluation"
 BATCH_SIZE=128
 ITER_CORRECT=3
 
-# ====================================================================
-# CASCADE 参数 (需与训练时一致)
-# ====================================================================
 CASCADE_POSITION=${CASCADE_POS:-both}
 CASCADE_REDUCTION=${CASCADE_REDUCTION:-4}
 CASCADE_NUM_HEADS=${CASCADE_NUM_HEADS:-8}
@@ -39,7 +28,6 @@ USE_DELTA_REFINEMENT=${USE_DR:-1}
 NPROC="$(mvlt_resolve_nproc)"
 NUM_WORKERS=0
 
-# 构建 CASCADE 参数
 CASCADE_ARGS="--use_cascade --cascade_position ${CASCADE_POSITION}"
 CASCADE_ARGS+=" --cascade_reduction ${CASCADE_REDUCTION}"
 CASCADE_ARGS+=" --cascade_num_heads ${CASCADE_NUM_HEADS}"

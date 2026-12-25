@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Parameter count, FLOPs and latency at 112x448. No training.
+"""Parameter count, FLOPs and latency of CASCADE at 112x448. No training.
 
-The difference row is MVLT+CASCADE minus MVLT. CASCADE parameters include
-both inserted modules (decoder and iterative) and therefore the cross
-attention, alpha-Net, delta-Net and FusionMLP. The CLS MLP is reported
-separately and is not the module overhead.
+CASCADE parameters include both inserted modules (decoder and iterative)
+and therefore the cross attention, alpha-Net, delta-Net and FusionMLP.
+The CLS MLP is reported separately and is not the module overhead.
 
 FLOPs and latency use iter_correct = 3, so the residual branch runs as
 many times as it does at test time. Latency is the median after warmup.
@@ -16,21 +15,18 @@ import argparse
 import torch
 
 import models_mvlt_cascade
-import models_mvlt_finetune
 
 
 def count_named(model, pred):
     return sum(p.numel() for n, p in model.named_parameters() if pred(n))
 
 
-def make_models():
+def make_model():
     common = dict(img_size=(112, 448), txt_max_len=27, num_char_class=38, iter_correct=3)
-    mvlt = models_mvlt_finetune.mvlt_vit_base_patch16_dec512d4b(**common)
-    cascade = models_mvlt_cascade.mvlt_vit_base_patch16_cascade(
+    return models_mvlt_cascade.mvlt_vit_base_patch16_cascade(
         iter_train=4, use_cascade=True, cascade_position='both',
         use_cross_attention=True, use_difficulty_estimator=True,
         use_delta_refinement=True, **common)
-    return mvlt, cascade
 
 
 def _conv_flops(mod, inputs, output):
@@ -153,19 +149,16 @@ def main():
                    help='Skip latency. Use after a previous run already recorded it.')
     args = p.parse_args()
     device = torch.device(args.device)
-    mvlt, cascade = make_models()
+    cascade = make_model()
 
     def cascade_part(name):
         return any(token in name for token in (
             'cross_attn', 'alpha_net', 'delta_net', 'fusion_mlp', 'difficulty_estimator'))
 
-    n_mvlt = count_named(mvlt, lambda n: True)
     n_cascade = count_named(cascade, lambda n: True)
     n_module = count_named(cascade, cascade_part)
     n_cls = count_named(cascade, lambda n: 'difficulty_estimator' in n)
-    print(f'MVLT params (M): {(n_mvlt / 1e6):.3f}')
     print(f'MVLT+CASCADE params (M): {(n_cascade / 1e6):.3f}')
-    print(f'difference (M): {((n_cascade - n_mvlt) / 1e6):.3f}')
     print(f'cross-attention + alpha-Net + delta-Net + FusionMLP + CLS MLP (M): {(n_module / 1e6):.3f}')
     print(f'CLS MLP alone (M): {(n_cls / 1e6):.3f}')
     print('The 0.13M figure is only the CLS MLP. It is not the module overhead.')
@@ -176,27 +169,21 @@ def main():
         target[:, 0] = 0
         return images, target
 
-    measured = {}
-    for model, title in ((mvlt, 'MVLT'), (cascade, 'MVLT+CASCADE')):
-        model.to(device).eval()
-        images, target = dummy(1)
-        flops, how = flops_of(model, images, target)
-        measured[title] = flops
-        print(f'{title} FLOPs (G) at K=3, batch 1: {flops / 1e9:.3f}  [{how}]')
-        if args.flops_only:
-            continue
-        lat = median_latency_ms(model, images, target, args.warmup, args.repeats)
-        print(f'{title} latency median (ms), batch 1: {lat:.3f}')
+    cascade.to(device).eval()
+    images, target = dummy(1)
+    flops, how = flops_of(cascade, images, target)
+    print(f'MVLT+CASCADE FLOPs (G) at K=3, batch 1: {flops / 1e9:.3f}  [{how}]')
+    if not args.flops_only:
+        lat = median_latency_ms(cascade, images, target, args.warmup, args.repeats)
+        print(f'MVLT+CASCADE latency median (ms), batch 1: {lat:.3f}')
         try:
             images1024, target1024 = dummy(1024)
-            lat1024 = median_latency_ms(model, images1024, target1024, max(2, args.warmup // 5), 5)
-            print(f'{title} latency median (ms), batch 1024: {lat1024:.3f}')
+            lat1024 = median_latency_ms(cascade, images1024, target1024, max(2, args.warmup // 5), 5)
+            print(f'MVLT+CASCADE latency median (ms), batch 1024: {lat1024:.3f}')
         except RuntimeError as exc:
-            print(f'{title} batch 1024 skipped: {exc}')
-    diff = measured['MVLT+CASCADE'] - measured['MVLT']
-    print(f'difference FLOPs (G) at K=3, batch 1: {diff / 1e9:.3f}')
+            print(f'MVLT+CASCADE batch 1024 skipped: {exc}')
 
-    print('Do not write lightweight until these three rows are copied into Section 4.6.')
+    print('Do not write lightweight until these rows are copied into Section 4.6.')
     print('Plug-in text stays limited to the MVLT encoder-decoder and the iterative loop.')
 
 

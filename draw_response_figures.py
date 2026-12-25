@@ -66,7 +66,6 @@ DATASETS = ['IIIT5k', 'SVT', 'IC13', 'IC15', 'SVTP', 'CUTE80']
 BASELINE_PT = [96.80, 94.70, 97.30, 87.20, 90.90, 91.30]
 CASCADE_PT = [96.20, 97.06, 98.02, 88.35, 92.25, 93.06]
 
-
 def save(fig, out_dir, name):
     os.makedirs(out_dir, exist_ok=True)
     for ext in ('pdf', 'png'):
@@ -74,7 +73,6 @@ def save(fig, out_dir, name):
         fig.savefig(path, bbox_inches='tight')
         print(f'wrote {path}')
     plt.close(fig)
-
 
 def pearson(x, y):
     x = np.asarray(x, dtype=np.float64)
@@ -85,7 +83,6 @@ def pearson(x, y):
     if den == 0:
         return float('nan')
     return float((x * y).sum() / den)
-
 
 def load_records(path):
     data = np.load(path, allow_pickle=True)
@@ -109,11 +106,9 @@ def load_records(path):
         })
     return rows
 
-
 def string_changed(row):
     texts = row['iters']
     return any(texts[i] != texts[i - 1] for i in range(1, len(texts)))
-
 
 def regressed_from_correct(row):
     """Some step matches GT, then the final string does not (e.g. jur -> jub -> jub)."""
@@ -122,7 +117,6 @@ def regressed_from_correct(row):
     if it[-1].lower() == gt:
         return False
     return any(t.lower() == gt for t in it[:-1])
-
 
 def final_prediction_ok(row):
     gt = row['gt'].lower()
@@ -133,14 +127,12 @@ def final_prediction_ok(row):
         return int(row['correct']) == 1
     return row.get('pred', '').lower() == gt
 
-
 def fig4_eligible(row):
     return (
         string_changed(row)
         and not regressed_from_correct(row)
         and final_prediction_ok(row)
     )
-
 
 def pick_fig4_row(rows, name):
     """One row per benchmark: iter change, no regress-from-correct, final = GT."""
@@ -155,10 +147,8 @@ def pick_fig4_row(rows, name):
         ))
     return pool[0]
 
-
 def count_fig4_eligible(rows, name):
     return sum(1 for r in rows if r['dataset'] == name and fig4_eligible(r))
-
 
 def _edit_distance(a: str, b: str) -> int:
     """Levenshtein distance (lowercase)."""
@@ -176,17 +166,14 @@ def _edit_distance(a: str, b: str) -> int:
         prev = cur
     return prev[-1]
 
-
 def closer_to_gt(new: str, old: str, gt: str) -> bool:
     """True when *new* is strictly nearer to *gt* than *old* (edit distance)."""
     return _edit_distance(new, gt) < _edit_distance(old, gt)
-
 
 def iter_step_label(new: str, old: str, gt: str) -> str:
     if new == old:
         return 'unchanged'
     return 'correction' if closer_to_gt(new, old, gt) else 'iter. change'
-
 
 def draw_fig2(out_dir, rows):
     fig, axes = plt.subplots(2, 2, figsize=(15, 10))
@@ -259,11 +246,9 @@ def draw_fig2(out_dir, rows):
     fig.tight_layout()
     save(fig, out_dir, 'fig2')
 
-
 def tensor_to_uint8(img):
     arr = img.detach().float().permute(1, 2, 0).numpy()
     return ((arr + 1.0) * 127.5).clip(0, 255).astype(np.uint8)
-
 
 def image_loader(data_path):
     import dataset as dataset_mod
@@ -287,14 +272,11 @@ def image_loader(data_path):
 
     return fetch
 
-
 FIG_SELECT_REV = '2025-11-26-regress-filter-v2'
 FIG4_STYLE_REV = '2025-11-27-gt-grey-layout'
 
-
 def _dataset_accent(name: str) -> str:
     return DATASET_COLORS.get(name, C_GREY)
-
 
 def _fig4_prefix_suffix(pred: str, gt: str):
     """Split *pred* into a GT-matching prefix and the remainder (from first mismatch)."""
@@ -304,7 +286,6 @@ def _fig4_prefix_suffix(pred: str, gt: str):
         n += 1
     return pred[:n], pred[n:]
 
-
 def _fig4_missing_underscores(pred: str, gt: str) -> str:
     """Red '_' for each GT character still missing after a matching shorter *pred*."""
     if len(pred) >= len(gt):
@@ -312,7 +293,6 @@ def _fig4_missing_underscores(pred: str, gt: str) -> str:
     if pred.lower() != gt[: len(pred)].lower():
         return ''
     return '_' * (len(gt) - len(pred))
-
 
 def _fig4_draw_trajectory(ax, y_anchor, iters, gt: str):
     """Grey GT prefix; red from first wrong char; red '_' for missing tail."""
@@ -342,7 +322,6 @@ def _fig4_draw_trajectory(ax, y_anchor, iters, gt: str):
         bbox_transform=ax.transAxes,
     ))
 
-
 def _fig4_panel_caption(ax, row):
     """GT (grey bold) + trajectory (mid) + gate line."""
     gt = row['gt']
@@ -363,7 +342,6 @@ def _fig4_panel_caption(ax, row):
         0.5, y_gates, gates,
         transform=ax.transAxes, ha='center', va='top',
         fontsize=7.0, color=C_FIG4_TEXT, fontweight='medium')
-
 
 def draw_fig4(out_dir, rows, fetch, log):
     picked = []
@@ -429,7 +407,6 @@ def draw_fig4(out_dir, rows, fetch, log):
     fig.tight_layout(h_pad=1.55, w_pad=0.28, rect=(0, 0.01, 1, 0.98))
     save(fig, out_dir, 'fig4')
 
-
 def draw_fig5(out_dir, rows, fetch, log):
     candidates = [
         r for r in rows
@@ -477,7 +454,6 @@ def draw_fig5(out_dir, rows, fetch, log):
     fig.tight_layout()
     save(fig, out_dir, 'fig5')
 
-
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--npz', required=True)
@@ -495,7 +471,6 @@ def main():
     with open(path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(log) + '\n')
     print(f'wrote {path}')
-
 
 if __name__ == '__main__':
     main()

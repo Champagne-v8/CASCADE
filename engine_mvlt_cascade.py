@@ -1,14 +1,7 @@
 # Copyright (c)  Westone Information Industry Inc.
 # --------------------------------------------------------
 # CASCADE Training & Evaluation Engine
-#
 # Cross-modal Adaptive Semantic Context-Aware Dynamic Ensemble
-#
-# 特点 (vs engine_mvlt_asa.py):
-#   1. 自包含 — 不依赖 engine_mvlt_finetune 或 engine_mvlt_asa
-#   2. CASCADE 感知 — 训练/验证时记录 α/β/δ 门控统计
-#   3. 可选对比对齐损失 — L_align 鼓励 visual↔semantic 对齐
-#   4. 迭代式训练 — 对齐 MVLT baseline 的 num_iter 驱动循环
 # --------------------------------------------------------
 
 import math
@@ -26,11 +19,6 @@ import util.lr_sched as lr_sched
 import util.token_converter as token_converter
 from dataset import hierarchical_dataset, AlignCollate
 
-
-# ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  训练                                                                   ║
-# ╚══════════════════════════════════════════════════════════════════════════╝
-
 def train(model: torch.nn.Module,
           data_loader,
           data_loader_val,
@@ -41,10 +29,6 @@ def train(model: torch.nn.Module,
           args=None,
           is_main_process=False):
     """
-    迭代式训练循环 (对齐 MVLT baseline 的 engine_mvlt_finetune.train).
-
-    参数:
-        model:             MVLT_CASCADE 模型
         data_loader:       Batch_Balanced_Dataset (iteration-based)
         data_loader_val:   validation DataLoader
         optimizer:         AdamW
@@ -53,7 +37,7 @@ def train(model: torch.nn.Module,
         log_writer:        TensorBoard SummaryWriter
         args:              argparse.Namespace
         is_main_process:   bool
-    """
+"""
     model.train(True)
     metric_logger = misc.MetricLogger(delimiter="  ")
     metric_logger.add_meter('lr', misc.SmoothedValue(
@@ -66,7 +50,6 @@ def train(model: torch.nn.Module,
     accum_iter = args.accum_iter
     num_iter = args.num_iter
 
-    # 可选: 对比对齐损失权重
     align_loss_weight = getattr(args, 'cascade_align_loss_weight', 0.0)
 
     optimizer.zero_grad()
@@ -95,14 +78,12 @@ def train(model: torch.nn.Module,
         with torch.cuda.amp.autocast():
             model_outputs = model(images, target, training=True)
 
-            # 兼容 2 或 3 个返回值
             if len(model_outputs) == 3:
                 outputs, outputs_iter_list, visual_feat = model_outputs
             else:
                 outputs, outputs_iter_list = model_outputs
                 visual_feat = None
 
-            # CE loss: 初始预测 + 迭代修正平均
             loss = criterion(
                 outputs.view(-1, outputs.shape[-1]),
                 target.contiguous().view(-1))
@@ -116,11 +97,8 @@ def train(model: torch.nn.Module,
                 loss_iter /= len(outputs_iter_list)
                 loss = loss * 0.5 + loss_iter * 0.5
 
-            # 可选: 对比对齐损失 (visual_feat 与 semantic 特征对齐)
             if align_loss_weight > 0 and visual_feat is not None:
                 loss_align = torch.tensor(0.0, device=device)
-                # visual_feat 是编码器输出的均值池化 [B, D]
-                # 用最后一步迭代输出的均值作为 semantic 代理
                 if len(outputs_iter_list) > 0:
                     semantic_proxy = outputs_iter_list[-1].mean(dim=1)
                     semantic_proxy = F.normalize(
@@ -161,7 +139,6 @@ def train(model: torch.nn.Module,
             log_writer.add_scalar('loss', loss_value_reduce, data_iter_step)
             log_writer.add_scalar('lr', max_lr, data_iter_step)
 
-        # 定期保存 checkpoint (最终迭代)
         if args.output_dir and data_iter_step + 1 == args.num_iter:
             misc.save_model_iter(
                 args=args, model=model,
@@ -170,13 +147,11 @@ def train(model: torch.nn.Module,
                 iteration=data_iter_step,
                 best_acc=max_accuracy, best_iter=best_iter)
 
-        # 验证
         if (data_iter_step % (args.val_interval * args.accum_iter) == 0 or
                 data_iter_step + 1 == args.num_iter):
             test_stats = evaluate(data_loader_val, model, device, converter, args)
             last_acc = test_stats['acc']
 
-            # ── CASCADE 特有: 记录门控统计 ──
             cascade_gate_stats = _collect_gate_stats(model)
 
             if is_main_process:
@@ -185,7 +160,6 @@ def train(model: torch.nn.Module,
                 log.write(f"[{data_iter_step}/{num_iter}] iter "
                           f"Accuracy: {test_stats['acc']:.5f}\n")
 
-                # 记录门控值
                 if cascade_gate_stats:
                     gate_str = " | ".join(
                         f"{k}={v:.4f}" for k, v in cascade_gate_stats.items())
@@ -210,7 +184,6 @@ def train(model: torch.nn.Module,
 
             model.train(True)
 
-            # TensorBoard: 记录门控值
             if log_writer is not None:
                 log_writer.add_scalar('perf/test_acc', test_stats['acc'],
                                       data_iter_step)
@@ -241,19 +214,9 @@ def train(model: torch.nn.Module,
     print("Averaged stats:", metric_logger)
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
-
-# ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  评估 (单数据集)                                                        ║
-# ╚══════════════════════════════════════════════════════════════════════════╝
-
 @torch.no_grad()
 def evaluate(data_loader, model, device, converter, opt, name=""):
-    """
-    单数据集验证/评估.
-
-    返回:
-        dict: {'acc': ..., 'loss': ..., 'acc_v': ... (if iter_correct>0)}
-    """
+    """Return {'acc': ..., 'loss': ..., 'acc_v': ...} when iter_correct > 0."""
     criterion = torch.nn.CrossEntropyLoss()
 
     metric_logger = misc.MetricLogger(delimiter="  ")
@@ -298,26 +261,14 @@ def evaluate(data_loader, model, device, converter, opt, name=""):
 
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
-
-# ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  字符级准确率                                                           ║
-# ╚══════════════════════════════════════════════════════════════════════════╝
-
 def accuracy(preds, labels, converter, device, batch_size, opt):
     """
-    计算 batch 内的字符级准确率 (大小写敏感/不敏感).
-
-    参数:
         preds:     [B, L, num_class] logits
-        labels:    原始文本标签列表 (e.g. ['hello', 'world'])
         converter: TokenLabelConverter
         device:    torch.device
         batch_size: int
         opt:       argparse.Namespace (sensitive, data_filtering_off)
-
-    返回:
-        acc: float (0.0 ~ 1.0) — batch 内完全匹配率
-    """
+"""
     _, preds_index = preds.topk(1, dim=-1, largest=True, sorted=True)
     preds_index = preds_index.view(-1, converter.batch_max_length)
 
@@ -328,9 +279,8 @@ def accuracy(preds, labels, converter, device, batch_size, opt):
     n_correct = 0
     for gt, pred in zip(labels, preds_str):
         pred_EOS = pred.find('[s]')
-        pred = pred[:pred_EOS]  # 截断到 [EOS]
+        pred = pred[:pred_EOS]  
 
-        # 大小写敏感模式
         if opt.sensitive:
             pred = pred.lower()
             gt = gt.lower()
@@ -346,30 +296,18 @@ def accuracy(preds, labels, converter, device, batch_size, opt):
     acc = n_correct / float(batch_size)
     return acc
 
-
-# ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  完整测试 (6 基准数据集)                                                ║
-# ╚══════════════════════════════════════════════════════════════════════════╝
-
 @torch.no_grad()
 def test_full(data_loader, model, device, opt, global_rank=0):
-    """
-    在全部 6 个基准数据集上评估:
-      IIIT5k_3000, SVT, IC13_857, IC15_1811, SVTP, CUTE80
-
-    输出每个数据集和总体的准确率到 log_all_evaluation.txt.
-    """
+    """Evaluate IIIT5k_3000, SVT, IC13_857, IC15_1811, SVTP, and CUTE80."""
     eval_data_list = ['IIIT5k_3000', 'SVT',
                       'IC13_857', 'IC15_1811', 'SVTP', 'CUTE80']
 
     converter = token_converter.TokenLabelConverter(opt)
 
-    # 先跑传入的 data_loader (通常是合并的验证集)
     evaluate(data_loader, model, device, converter, opt)
 
     evaluation_batch_size = opt.batch_size
 
-    # 兼容 imgH/imgW 和 img_size 两种参数格式
     if hasattr(opt, 'img_size') and isinstance(opt.img_size, tuple):
         eval_imgH = opt.img_size[0]
         eval_imgW = opt.img_size[1]
@@ -410,7 +348,6 @@ def test_full(data_loader, model, device, opt, global_rank=0):
         total_evaluation_data_number += len(eval_dataset)
         total_correct_number += accuracy_by_best_model * len(eval_dataset)
 
-        # ── CASCADE 门控统计 ──
         cascade_gate_stats = _collect_gate_stats(model)
 
         if global_rank == 0:
@@ -437,22 +374,9 @@ def test_full(data_loader, model, device, opt, global_rank=0):
 
     return None
 
-
-# ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  CASCADE 门控统计收集                                                   ║
-# ╚══════════════════════════════════════════════════════════════════════════╝
-
 @torch.no_grad()
 def _collect_gate_stats(model):
-    """
-    从 CASCADE 模型中收集最新的门控统计 (用于日志和可视化).
-
-    在分布式训练中, 通过 unwrap DDP 获取底层模型.
-
-    返回:
-        dict: {'alpha_mean': ..., 'beta_mean': ..., 'delta_mean': ...}
-              如果没有 CASCADE 模块则返回空 dict
-    """
+    """Return {'alpha_mean': ..., 'beta_mean': ..., 'delta_mean': ...}."""
     # Unwrap DDP
     if hasattr(model, 'module'):
         base_model = model.module
@@ -467,7 +391,6 @@ def _collect_gate_stats(model):
         return {}
 
     stats = {}
-    # 收集 decoder 位置的统计 (优先)
     if 'decoder' in gate_info:
         info = gate_info['decoder']
         for key in ['alpha', 'beta', 'delta']:
@@ -487,7 +410,6 @@ def _collect_gate_stats(model):
             if float(den) > 0:
                 stats['alpha_beta_corr'] = float((a * b).sum() / den)
 
-    # 如果有 iterative, 收集第一次迭代的统计
     if 'iterative_0' in gate_info:
         info = gate_info['iterative_0']
         for key in ['alpha', 'beta', 'delta']:

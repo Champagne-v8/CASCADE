@@ -1,21 +1,8 @@
 #!/usr/bin/env bash
-# ============================================================================
-# CASCADE Full 单独重跑 — 对齐论文 §4.1（与 run_step1_reproduce.sh 训练段一致）
-#
-#   20K iter | batch 32/GPU | seed 0 | warmup 2000 | val every 1K
-#   AdamW blr 2.5e-6 | min_lr 5e-7 | wd 0.05 | layer_decay 0.75 | clip 2.0
-#   iter_train 4 | iter_correct 3 | cascade_lr_mult 10
-#   Full: CA + DE + DR | position both | reduction 4
-#
-# 用法:
-#   bash scripts/run_step1_cascade_train.sh
-#   bash scripts/run_step1_cascade_train.sh models/MVLT_star_pretrained.pth output/step1_full
-#
-#   NPROC=1 bash scripts/run_step1_cascade_train.sh   # 单卡（推荐先试）
-#   NPROC=2 bash scripts/run_step1_cascade_train.sh   # 2 卡 DDP，有效 batch=64
-#   不要 NPROC=0
-#   FORCE=1 bash scripts/run_step1_cascade_train.sh   # 覆盖非空输出目录前会询问
-# ============================================================================
+# CASCADE training script.
+# Paper schedule: 20,000 iterations, batch size 32 per GPU, seed 0.
+# Usage:
+#   bash scripts/run_mvlt_cascade_train.sh models/MVLT_star_pretrained.pth output/cascade_full
 
 set -euo pipefail
 
@@ -23,7 +10,7 @@ cd "$(dirname "$0")/.."
 . scripts/lib_gpu.sh
 
 PRETRAIN=${1:-models/MVLT_star_pretrained.pth}
-CASCADE_OUT=${2:-output/step1_full}
+CASCADE_OUT=${2:-output/cascade_full}
 SEED=${SEED:-0}
 NPROC="$(mvlt_resolve_nproc)"
 
@@ -34,7 +21,7 @@ fi
 
 if [ -d "${CASCADE_OUT}" ] && [ "$(ls -A "${CASCADE_OUT}" 2>/dev/null | wc -l)" -gt 0 ] && [ "${FORCE:-0}" != "1" ]; then
   echo "Output dir not empty: ${CASCADE_OUT}"
-  echo "Backup or rm it, or: FORCE=1 bash scripts/run_step1_cascade_train.sh"
+  echo "Backup or rm it, or: FORCE=1 bash scripts/run_mvlt_cascade_train.sh"
   exit 1
 fi
 
@@ -70,7 +57,7 @@ COMMON=(
 )
 
 echo "============================================"
-echo " CASCADE Full §4.1 protocol"
+echo " CASCADE training"
 echo " Pretrain: ${PRETRAIN}"
 echo " Output:   ${CASCADE_OUT}"
 echo " NPROC:    ${NPROC}  (eff batch = ${MVLT_BATCH_PER_GPU} * NPROC)"
@@ -82,8 +69,3 @@ echo ""
 echo "Training done. Next:"
 echo "  NPROC=1 bash scripts/run_mvlt_cascade_test.sh ${CASCADE_OUT}/checkpoint-best.pth"
 echo "  python revision_checkpoint.py --log ${CASCADE_OUT}/log.txt"
-echo ""
-echo "McNemar (use your baseline ckpt):"
-echo "  STEP1_MODE=forward MVLT_CKPT=output/baseline/checkpoint-best.pth \\"
-echo "    CASCADE_CKPT=${CASCADE_OUT}/checkpoint-best.pth \\"
-echo "    bash scripts/run_step1_reproduce.sh"

@@ -8,7 +8,6 @@ from PIL import Image
 from torchvision import transforms
 from torchvision.transforms import Compose
 
-
 def sample_asym(magnitude, size=None):
     return np.random.beta(1, 4, size) * magnitude
 
@@ -316,7 +315,6 @@ class CVDeterioration(object):
             img = np.array(img)
             return Image.fromarray(self.transforms(img))
         else: return img
-
 
 class CVColorJitter(object):
     def __init__(self, brightness=0.5, contrast=0.5, saturation=0.5, hue=0.1, p=0.5):

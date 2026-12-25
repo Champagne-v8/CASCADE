@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# ============================================================================
-# CASCADE 完整消融实验 (20K iter, batch 32/GPU §4.1 when lib_gpu sourced)
-# 已有实验: bash scripts/run_cascade_ablation.sh models/MVLT_star_pretrained.pth
-# 返修新增: PHASE=review bash scripts/run_cascade_ablation.sh models/MVLT_star_pretrained.pth
-# 多种子:   bash scripts/run_cascade_multiseed.sh models/MVLT_star_pretrained.pth
-# ============================================================================
+# CASCADE ablation script. 20,000 iterations, batch size 32 per GPU.
+# Usage: bash scripts/run_cascade_ablation.sh models/MVLT_star_pretrained.pth
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,7 +26,6 @@ NW=0
 PYTHON=${PYTHON:-python}
 PORT=23456
 SEED=${SEED:-0}
-# legacy = 已有 A/P/R；review = 返修新增；all = 全部
 PHASE=${PHASE:-legacy}
 
 run() {
@@ -67,9 +62,6 @@ run() {
 if [ "${PHASE}" = "legacy" ] || [ "${PHASE}" = "all" ]; then
 rm -f "${BASE}/ablation.log"
 
-# ═══════════════════════════════════════════════════════
-# Phase 1: 组件消融 (A1-A4)
-# ═══════════════════════════════════════════════════════
 echo "########## Component Ablation ##########"
 
 run "A1_alpha_blend" \
@@ -84,9 +76,6 @@ run "A3_diff_est" \
 run "A4_delta_refine" \
     --use_cross_attention --no_difficulty_estimator --use_delta_refinement
 
-# ═══════════════════════════════════════════════════════
-# Phase 2: 位置消融 (P1-P2)
-# ═══════════════════════════════════════════════════════
 echo "########## Position Ablation ##########"
 
 run "P1_decoder_only" \
@@ -97,9 +86,6 @@ run "P2_iterative_only" \
     --use_cross_attention --use_difficulty_estimator --use_delta_refinement \
     --cascade_position iterative
 
-# ═══════════════════════════════════════════════════════
-# Phase 3: 超参数消融 (R2,R8)
-# ═══════════════════════════════════════════════════════
 echo "########## Hyperparameter Ablation ##########"
 
 run "R2_reduction_2" \
@@ -112,15 +98,6 @@ run "R8_reduction_8" \
 
 fi
 
-# ═══════════════════════════════════════════════════════
-# 返修新增
-#   F1 只开 DE          补全因子格，检验“单加 DE 是否掉点”是否依赖 CA
-#   F2 只开 δ           把非线性修正从 CA 里拆出来
-#   F3 DE+δ、无 CA      检验 DE 是否要和 δ 一起才有用
-#   L_no_de             从完整模型去掉 DE，β 固定 0.5，不再用 CLS 范数
-#   E_beta_mod          完整模型 + α_eff=α·(1-β)
-# 用法: PHASE=review bash scripts/run_cascade_ablation.sh <pretrain.pth>
-# ═══════════════════════════════════════════════════════
 if [ "${PHASE}" = "review" ] || [ "${PHASE}" = "all" ]; then
 echo "########## Review ablations ##########"
 EVAL=1

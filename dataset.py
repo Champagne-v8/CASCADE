@@ -19,7 +19,6 @@ from torch.utils.data import Dataset, ConcatDataset
 import torchvision.transforms as transforms
 from util.transforms_ABINet import CVColorJitter, CVDeterioration, CVGeometry
 
-
 class Batch_Balanced_Dataset(object):
 
     def __init__(self, opt, num_tasks, global_rank):
@@ -179,7 +178,6 @@ class Batch_Balanced_Dataset(object):
 
             return balanced_batch_images, balanced_batch_texts
 
-
 def hierarchical_dataset(root, opt, select_data='/', data_filtering_off=False, global_rank=0):
     """ select_data='/' contains all sub-directory of root directory """
     dataset_list = []
@@ -208,7 +206,6 @@ def hierarchical_dataset(root, opt, select_data='/', data_filtering_off=False, g
     concatenated_dataset = ConcatDataset(dataset_list)
 
     return concatenated_dataset, dataset_log
-
 
 class LmdbDataset(Dataset):
 
@@ -305,7 +302,6 @@ class LmdbDataset(Dataset):
 
         return (img, label)
 
-
 class DataAugment(object):
     '''
     Supports with and without data augmentation
@@ -350,7 +346,6 @@ class DataAugment(object):
         img.sub_(0.5).div_(0.5)
         return img
 
-
 class RandomWordMaskingGenerator:
     def __init__(self, mask_prob=0.2, max_length=27):
 
@@ -370,7 +365,6 @@ class RandomWordMaskingGenerator:
         mask = np.zeros(self.max_length)
         mask[mask_idc] = 1
         return mask
-
 
 class AlignCollate(object):
 

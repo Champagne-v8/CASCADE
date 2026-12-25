@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """One forward pass over the six test sets. No training.
 
-Experiment 1 writes per-image gates from the same forward as the scored
-prediction, then the four summaries. Experiment 2 adds the MVLT checkpoint
-and the continuity-corrected McNemar statistic.
+The script writes per-image gates from the same forward as the scored
+prediction, then the four summaries. This release evaluates CASCADE
+checkpoints only.
 
 Word accuracy follows engine_mvlt_cascade.accuracy: the scored logits are
 the last iterative step, and LmdbDataset lowercases labels when --sensitive
@@ -20,7 +20,6 @@ import numpy as np
 import torch
 
 import models_mvlt_cascade
-import models_mvlt_finetune
 from checkpoint_gate_compat import extract_model_state
 import util.token_converter as token_converter
 from dataset import AlignCollate, hierarchical_dataset
@@ -37,7 +36,7 @@ def get_args():
     p = argparse.ArgumentParser()
     p.add_argument('--cascade', default='', help='Table 1 CASCADE checkpoint')
     p.add_argument('--from_npz', default='', help='Rebuild the report from an existing per_image.npz')
-    p.add_argument('--mvlt', default='', help='Table 1 MVLT checkpoint, for McNemar')
+    p.add_argument('--mvlt', default='', help='Unused. This release evaluates CASCADE checkpoints only.')
     p.add_argument('--data_path_val', default='./data/evaluation')
     p.add_argument('--output_dir', default='revision_measure')
     p.add_argument('--batch_size', default=32, type=int)
@@ -50,7 +49,6 @@ def get_args():
     p.add_argument('--iter_correct', default=3, type=int)
     return p.parse_args()
 
-
 def load_state(model, path, ckpt=None):
     if ckpt is None:
         ckpt = torch.load(path, map_location='cpu')
@@ -59,7 +57,6 @@ def load_state(model, path, ckpt=None):
         state = {k.replace('module.', '', 1): v for k, v in state.items()}
     model.load_state_dict(state, strict=False)
     return ckpt
-
 
 def decode_batch(logits, converter, device):
     """Same truncation as engine_mvlt_cascade.accuracy."""
@@ -73,7 +70,6 @@ def decode_batch(logits, converter, device):
         eos = pred.find('[s]')
         out.append(pred[:eos])
     return out, index
-
 
 def length_norm_confidence(logits, index):
     """exp(mean log-prob of the predicted tokens, including the EOS token)."""
@@ -93,7 +89,6 @@ def length_norm_confidence(logits, index):
             conf.append(float('nan'))
     return conf
 
-
 def laplacian_variance(images):
     """Variance of the Laplacian of the grayscale model input. Smaller is blurrier."""
     x = images.detach().float()
@@ -102,7 +97,6 @@ def laplacian_variance(images):
     kernel = gray.new_tensor([[0, 1, 0], [1, -4, 1], [0, 1, 0]]).view(1, 1, 3, 3)
     lap = torch.nn.functional.conv2d(gray.unsqueeze(1), kernel, padding=1)
     return lap.var(dim=(1, 2, 3)).cpu().numpy()
-
 
 def gate_from_last_iter(model, batch):
     info = model.get_last_gate_info()
@@ -129,7 +123,6 @@ def gate_from_last_iter(model, batch):
         steps.append(one)
     return out, steps
 
-
 def rankdata(values):
     values = np.asarray(values, dtype=np.float64)
     order = np.argsort(values, kind='mergesort')
@@ -142,7 +135,6 @@ def rankdata(values):
         ranks[order[i:j + 1]] = 0.5 * (i + j) + 1.0
         i = j + 1
     return ranks
-
 
 def spearman(x, y):
     x = np.asarray(x, dtype=np.float64)
@@ -159,7 +151,6 @@ def spearman(x, y):
     if den == 0:
         return float('nan'), n
     return float((rx * ry).sum() / den), n
-
 
 def build_cascade(args, global_scalar_gates=False, align_renorm='l1'):
     nclass = len(args.character) + 2
@@ -178,17 +169,6 @@ def build_cascade(args, global_scalar_gates=False, align_renorm='l1'):
         align_renorm=align_renorm,
     )
     return model
-
-
-def build_mvlt(args):
-    nclass = len(args.character) + 2
-    return models_mvlt_finetune.mvlt_vit_base_patch16_dec512d4b(
-        img_size=(args.imgH, args.imgW),
-        txt_max_len=args.label_max_length + 2,
-        num_char_class=nclass,
-        iter_correct=args.iter_correct,
-    )
-
 
 def run_model(model, loader, converter, device, kind):
     rows = []
@@ -231,12 +211,10 @@ def run_model(model, loader, converter, device, kind):
         offset += images.shape[0]
     return rows
 
-
 def weighted_acc(parts):
     correct = sum(int(r['correct']) for rows in parts.values() for r in rows)
     total = sum(len(rows) for rows in parts.values())
     return correct / total if total else float('nan'), correct, total
-
 
 def mcnemar(b, c):
     if b + c == 0:
@@ -245,7 +223,6 @@ def mcnemar(b, c):
     # chi-square survival with 1 degree of freedom
     p = erfc(sqrt(stat / 2.0))
     return stat, p
-
 
 def parts_from_npz(npz_path):
     data = np.load(npz_path, allow_pickle=True)
@@ -268,7 +245,6 @@ def parts_from_npz(npz_path):
         if has_mvlt:
             mvlt_parts[name].append({'correct': int(mvlt_correct[i])})
     return cascade_parts, mvlt_parts
-
 
 def write_report(path, cascade_parts, mvlt_parts):
     path = Path(path)
@@ -379,7 +355,6 @@ def write_report(path, cascade_parts, mvlt_parts):
     path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     return True
 
-
 def main():
     args = get_args()
     os.makedirs(args.output_dir, exist_ok=True)
@@ -407,10 +382,9 @@ def main():
         args, global_scalar_gates=global_scalar,
     ).to(device).eval()
     load_state(cascade, args.cascade, ckpt=ckpt)
-    mvlt = None
     if args.mvlt:
-        mvlt = build_mvlt(args).to(device).eval()
-        load_state(mvlt, args.mvlt)
+        raise SystemExit('This release evaluates CASCADE checkpoints only.')
+    mvlt = None
 
     cascade_parts = {}
     mvlt_parts = {} if mvlt is not None else None
@@ -466,7 +440,6 @@ def main():
     print(f'wrote {report}')
     if not ok:
         raise SystemExit(2)
-
 
 if __name__ == '__main__':
     main()
