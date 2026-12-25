@@ -279,16 +279,14 @@ def accuracy(preds, labels, converter, device, batch_size, opt):
     n_correct = 0
     for gt, pred in zip(labels, preds_str):
         pred_EOS = pred.find('[s]')
-        pred = pred[:pred_EOS]  
+        if pred_EOS >= 0:
+            pred = pred[:pred_EOS]
 
-        if opt.sensitive:
+        if not opt.sensitive:
             pred = pred.lower()
             gt = gt.lower()
-            alphanumeric_case_insensitive = \
-                '0123456789abcdefghijklmnopqrstuvwxyz'
-            out_of_alphanumeric = f'[^{alphanumeric_case_insensitive}]'
-            pred = re.sub(out_of_alphanumeric, '', pred)
-            gt = re.sub(out_of_alphanumeric, '', gt)
+            pred = re.sub(r'[^0-9a-z]', '', pred)
+            gt = re.sub(r'[^0-9a-z]', '', gt)
 
         if pred == gt:
             n_correct += 1
@@ -304,7 +302,8 @@ def test_full(data_loader, model, device, opt, global_rank=0):
 
     converter = token_converter.TokenLabelConverter(opt)
 
-    evaluate(data_loader, model, device, converter, opt)
+    if data_loader is not None:
+        evaluate(data_loader, model, device, converter, opt)
 
     evaluation_batch_size = opt.batch_size
 

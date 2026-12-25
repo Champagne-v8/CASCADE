@@ -35,4 +35,4 @@ bash scripts/run_mvlt_cascade_train.sh models/MVLT_star_pretrained.pth output/ca
 bash scripts/run_mvlt_cascade_test.sh output/cascade_full/checkpoint-best.pth
 ```
 
-The training script uses 20,000 iterations, batch size 32 per GPU, seed 0, and a CASCADE learning-rate multiplier of 10.
+The training script uses 20,000 iterations, batch size 32 per GPU, seed 0, and a CASCADE learning-rate multiplier of 10. Checkpoint selection and the six-benchmark test use the same label filtering: length at most 25, lowercased alphanumeric labels. The test script restores CASCADE switches from the checkpoint, so ablation weights are evaluated with the architecture used in training.

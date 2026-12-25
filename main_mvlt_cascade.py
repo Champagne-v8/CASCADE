@@ -35,6 +35,7 @@ from util.misc import NativeScalerWithGradNormCount as NativeScaler
 import models_mvlt_cascade
 from engine_mvlt_cascade import train, test_full
 from dataset import Batch_Balanced_Dataset, hierarchical_dataset, AlignCollate
+from checkpoint_gate_compat import apply_checkpoint_architecture, extract_model_state
 
 def get_args_parser():
     parser = argparse.ArgumentParser(
@@ -239,7 +240,10 @@ def main(args):
     seed = args.seed + misc.get_rank()
     torch.manual_seed(seed)
     np.random.seed(seed)
-    cudnn.benchmark = True
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    cudnn.benchmark = False
+    cudnn.deterministic = True
 
     if args.sensitive:
         args.character = string.printable[:-38]
@@ -247,16 +251,20 @@ def main(args):
     num_tasks = misc.get_world_size()
     global_rank = misc.get_rank()
 
-    args.eval = False
     args.pretrain = False
-    data_loader_train = Batch_Balanced_Dataset(args, num_tasks, global_rank)
+    data_loader_train = None
+    if not args.test:
+        args.eval = False
+        data_loader_train = Batch_Balanced_Dataset(args, num_tasks, global_rank)
 
     args.eval = True
-    dataset_val, dataset_val_log = hierarchical_dataset(
-        root=args.data_path_val, opt=args,
-        data_filtering_off=True, global_rank=global_rank)
+    data_loader_val = None
+    dataset_val_log = ''
+    if not args.test:
+        dataset_val, dataset_val_log = hierarchical_dataset(
+            root=args.data_path_val, opt=args,
+            data_filtering_off=args.data_filtering_off, global_rank=global_rank)
 
-    if True:
         if args.dist_eval:
             if len(dataset_val) % num_tasks != 0:
                 print('Warning: Enabling distributed evaluation with an '
@@ -266,31 +274,31 @@ def main(args):
                 rank=global_rank, shuffle=True)
         else:
             sampler_val = torch.utils.data.SequentialSampler(dataset_val)
-    else:
-        sampler_val = torch.utils.data.SequentialSampler(dataset_val)
 
-    if global_rank == 0 and args.log_dir is not None and not args.test:
-        os.makedirs(args.log_dir, exist_ok=True)
-        log_writer = SummaryWriter(log_dir=args.log_dir)
-        log = open(f'{args.output_dir}/log_dataset.txt', 'a')
-        log.write(dataset_val_log)
-        print('-' * 80)
-        log.write('-' * 80 + '\n')
-        log.close()
+        if global_rank == 0 and args.log_dir is not None:
+            os.makedirs(args.log_dir, exist_ok=True)
+            log_writer = SummaryWriter(log_dir=args.log_dir)
+            log = open(f'{args.output_dir}/log_dataset.txt', 'a')
+            log.write(dataset_val_log)
+            print('-' * 80)
+            log.write('-' * 80 + '\n')
+            log.close()
+        else:
+            log_writer = None
+
+        collate_val = AlignCollate(
+            imgH=args.imgH, imgW=args.imgW, opt=args, is_eval=True)
+
+        data_loader_val = torch.utils.data.DataLoader(
+            dataset_val, sampler=sampler_val,
+            batch_size=args.batch_size,
+            num_workers=args.num_workers,
+            collate_fn=collate_val,
+            pin_memory=args.pin_mem,
+            drop_last=False
+        )
     else:
         log_writer = None
-
-    collate_val = AlignCollate(
-        imgH=args.imgH, imgW=args.imgW, opt=args, is_eval=True)
-
-    data_loader_val = torch.utils.data.DataLoader(
-        dataset_val, sampler=sampler_val,
-        batch_size=args.batch_size,
-        num_workers=args.num_workers,
-        collate_fn=collate_val,
-        pin_memory=args.pin_mem,
-        drop_last=False
-    )
 
     num_char_class = len(args.character) + 2
     txt_max_len = args.label_max_length + 2  # +2 for [GO] and [s]
@@ -325,9 +333,43 @@ def main(args):
     if weight_path:
         loaded_ckpt = torch.load(weight_path, map_location='cpu')
         print("Load checkpoint from: %s" % weight_path)
-        checkpoint_model = loaded_ckpt['model'] if isinstance(loaded_ckpt, dict) and 'model' in loaded_ckpt else loaded_ckpt
+        if args.test or args.resume:
+            notes = apply_checkpoint_architecture(args, loaded_ckpt)
+            if notes and misc.is_main_process():
+                print('[checkpoint] restored CASCADE architecture:')
+                for note in notes:
+                    print('  ' + note)
+            model = models_mvlt_cascade.__dict__[args.model](
+                img_size=(args.imgH, args.imgW),
+                txt_max_len=txt_max_len,
+                num_char_class=num_char_class,
+                iter_correct=args.iter_correct,
+                iter_train=args.iter_train,
+                use_cascade=args.use_cascade,
+                cascade_reduction=args.cascade_reduction,
+                cascade_position=args.cascade_position,
+                use_cross_attention=args.use_cross_attention,
+                use_difficulty_estimator=args.use_difficulty_estimator,
+                use_delta_refinement=args.use_delta_refinement,
+                cascade_num_heads=args.cascade_num_heads,
+                cascade_attn_dropout=args.cascade_attn_dropout,
+                use_gradient_checkpointing=args.use_gradient_checkpointing,
+                beta_modulate_alpha=args.beta_modulate_alpha,
+                de_fallback=args.de_fallback,
+                global_scalar_gates=args.global_scalar_gates,
+                align_renorm=args.align_renorm,
+            )
+        checkpoint_model = extract_model_state(loaded_ckpt)
         msg = model.load_state_dict(checkpoint_model, strict=False)
         print(msg)
+        if args.test or args.resume:
+            missing_cascade = [k for k in msg.missing_keys if 'cascade' in k]
+            unexpected_cascade = [k for k in msg.unexpected_keys if 'cascade' in k]
+            if missing_cascade or unexpected_cascade:
+                raise RuntimeError(
+                    'Checkpoint architecture does not match the constructed CASCADE model. '
+                    f'missing={missing_cascade[:8]} unexpected={unexpected_cascade[:8]}'
+                )
         if args.init_from and not args.resume:
             print("[init_from] weights only; optimizer and iteration stay at the start")
         if isinstance(loaded_ckpt, dict):
